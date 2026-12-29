@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7efe0">
+<meta name="color-scheme" content="light">
+<title>発酵帖（Hakkō-chō）— 生地温度と発酵の帖</title>
+<meta name="description" content="目標生地温度から仕込み水の温度を逆算し、イースト量と温度から発酵時間を予測。工程タイマーと焼き上がりの記録つき。">
+<style>
+:root{
+  --bg:#f7efe0; --surface:#fffaf0; --surface2:#f1e3c8; --ink:#33241a; --muted:#6d5744;
+  --crust:#8a4b1f; --crust-dark:#5f3110; --gold:#d99a2b; --sage:#5c7040; --line:#ddc9a4;
+  --danger:#a33327; --r:16px; --shadow:0 1px 2px rgba(95,49,16,.10),0 8px 24px rgba(95,49,16,.10);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;line-height:1.65}
+.skip{position:absolute;left:16px;top:-72px;z-index:20;display:inline-flex;align-items:center;min-height:48px;
+  padding:0 16px;background:var(--crust-dark);color:#fff;border-radius:0 0 12px 12px}
+.skip:focus{top:0}
+.wrap{max-width:1060px;margin:0 auto;padding:24px 16px 96px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;margin:8px 0 20px}
+h1{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:clamp(2rem,6vw,3.2rem);
+  margin:0;letter-spacing:.04em;color:var(--crust-dark)}
+h1 .en{display:block;font-size:.82rem;letter-spacing:.28em;color:var(--muted);font-family:inherit}
+.lede{max-width:34em;margin:8px 0 0;color:var(--muted)}
+.rank{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);
+  padding:12px 18px;text-align:center;min-width:168px}
+.rank .name{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:1.3rem;color:var(--crust-dark)}
+.rank .sub{font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:16px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:20px}
+.card h2{font-family:"Hiragino Mincho ProN","Noto Serif JP",serif;font-size:1.25rem;margin:0 0 4px;color:var(--crust-dark)}
+.card .hint{color:var(--muted);font-size:.9rem;margin:0 0 14px}
+.bowl-wrap{display:flex;flex-direction:column;align-items:center;gap:4px}
+svg.bowl{width:min(340px,86vw);height:auto}
+.stage-now{font-size:1.05rem;text-align:center;min-height:1.7em}
+.stage-now strong{color:var(--crust-dark)}
+.clock{font-variant-numeric:tabular-nums;font-size:2rem;font-weight:700;color:var(--crust-dark);text-align:center;line-height:1.2}
+.clock small{font-size:.85rem;font-weight:400;color:var(--muted)}
+.progress{height:12px;background:var(--surface2);border-radius:999px;overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),var(--crust));
+  border-radius:999px;transition:width .6s ease}
+ol.stages{list-style:none;margin:14px 0;padding:0;display:grid;gap:6px}
+ol.stages li{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:12px;
+  border:1px solid transparent;font-variant-numeric:tabular-nums}
+ol.stages li .t{color:var(--muted);white-space:nowrap}
+ol.stages li.done{color:var(--muted)}
+ol.stages li.done .n::before{content:"✓ ";color:var(--sage);font-weight:700}
+ol.stages li.now{background:var(--surface2);border-color:var(--line);font-weight:700}
+ol.stages li.now .n::before{content:"▶ ";color:var(--crust)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button{font:inherit;min-height:48px;padding:10px 20px;border-radius:999px;border:1px solid var(--crust);
+  background:var(--surface);color:var(--crust-dark);cursor:pointer}
+button.primary{background:var(--crust);color:#fff}
+button.primary:hover{background:var(--crust-dark)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{
+  outline:3px solid var(--gold);outline-offset:2px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+label.f{display:grid;gap:4px;font-size:.88rem;color:var(--muted)}
+label.f input,label.f select{font:inherit;font-size:16px;min-height:48px;padding:8px 12px;border-radius:12px;
+  border:1px solid var(--line);background:#fff;color:var(--ink);width:100%}
+label.f .unit{font-size:.78rem}
+.result{margin-top:16px;background:var(--surface2);border-radius:12px;padding:14px 16px}
+.result dl{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:0;font-variant-numeric:tabular-nums}
+.result dt{color:var(--muted)} .result dd{margin:0;font-weight:700;text-align:right}
+.result .warn{color:var(--danger);font-weight:700;margin:8px 0 0}
+.types{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.type{border:1px solid var(--line);border-radius:12px;padding:12px;text-align:left;background:#fff;min-height:48px}
+.type[aria-pressed="true"]{border-color:var(--crust);background:var(--surface2);box-shadow:inset 0 0 0 1px var(--crust)}
+.type .tn{font-weight:700;display:block}
+.type .td{font-size:.82rem;color:var(--muted)}
+.type.locked{opacity:.55}
+.shelf{display:grid;gap:10px;margin-top:12px}
+.bake{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--line);
+  border-radius:12px;padding:10px 14px;background:#fff}
+.bake .bt{font-weight:700}.bake .bd{color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.bake .stars{color:var(--gold);letter-spacing:.1em}
+.bake .note{flex-basis:100%;color:var(--muted);font-size:.9rem}
+.bake button{min-height:48px;padding:6px 14px}
+.empty{color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:16px;text-align:center}
+textarea{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.stars-input{display:flex;gap:6px}
+.stars-input button{min-width:48px;padding:6px 0;font-size:1.2rem;color:var(--gold)}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--crust-dark);color:#fff;
+  padding:12px 20px;border-radius:999px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .25s;z-index:30;
+  max-width:92vw;text-align:center}
+.toast.show{opacity:1}
+footer{margin-top:28px;color:var(--muted);font-size:.9rem;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+footer a{color:var(--crust-dark);display:inline-flex;align-items:center;min-height:48px}
+.today{background:var(--surface2);border-radius:12px;padding:10px 14px;margin-bottom:14px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">本文へ</a>
+<div class="wrap">
+<header>
+  <div>
+    <h1>発酵帖<span class="en">HAKKŌ-CHŌ — DOUGH &amp; FERMENTATION</span></h1>
+    <p class="lede">目標の生地温度から仕込み水の温度を逆算し、イースト量と温度で発酵時間を見積もる帖。工程を進めるたび生地が膨らみ、焼き上がりは棚に残ります。</p>
+  </div>
+  <div class="rank" aria-label="位と記録">
+    <div class="name" id="rankName">見習い</div>
+    <div class="sub" id="rankSub">焼き上がり 0 回</div>
+  </div>
+</header>
+
+<main id="main" class="grid">
+  <section class="card" aria-labelledby="calcTitle">
+    <h2 id="calcTitle">仕込みの計算</h2>
+    <p class="hint">水温 ＝ 目標生地温度×3 − 粉温 − 室温 − こねの摩擦熱。発酵時間は25℃・イースト1%で一次90分を基準に、温度10℃で約2倍速くなる目安で伸縮します。</p>
+    <div class="today" id="todayBox" role="status"></div>
+    <div class="types" id="typeList" role="group" aria-label="パンの種類"></div>
+    <div class="fields">
+      <label class="f">粉の量<span class="unit">グラム</span><input id="inFlour" type="number" inputmode="decimal" min="50" max="3000" step="10" value="300"></label>
+      <label class="f">加水率<span class="unit">粉に対する %</span><input id="inHyd" type="number" inputmode="decimal" min="40" max="110" step="1" value="65"></label>
+      <label class="f">イースト<span class="unit">粉に対する %</span><input id="inYeast" type="number" inputmode="decimal" min="0.05" max="5" step="0.05" value="1"></label>
+      <label class="f">目標生地温度<span class="unit">℃</span><input id="inDdt" type="number" inputmode="decimal" min="15" max="35" step="0.5" value="26"></label>
+      <label class="f">粉の温度<span class="unit">℃</span><input id="inFlourTemp" type="number" inputmode="decimal" min="-5" max="40" step="0.5" value="22"></label>
+      <label class="f">室温<span class="unit">℃</span><input id="inRoom" type="number" inputmode="decimal" min="-5" max="40" step="0.5" value="22"></label>
+      <label class="f">こね方<span class="unit">摩擦熱の目安</span>
+        <select id="inFriction">
+          <option value="0">手ごね（摩擦 0℃）</option>
+          <option value="2" selected>ホームベーカリー（2℃）</option>
+          <option value="4">スタンドミキサー（4℃）</option>
+        </select></label>
+    </div>
+    <div class="result" aria-live="polite">
+      <dl id="resultDl"></dl>
+      <p class="warn" id="resultWarn" hidden></p>
+    </div>
+    <div class="row">
+      <button class="primary" id="startBtn" type="button">この配合で仕込む</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="timerTitle">
+    <h2 id="timerTitle">発酵の見守り</h2>
+    <p class="hint">工程を終えるたびに押してください。再読み込みしても途中から続きます。時間は目安なので、最後は生地の膨らみと指跡で判断を。</p>
+    <div class="bowl-wrap">
+      <svg class="bowl" viewBox="0 0 320 210" role="img" aria-label="ボウルの中の生地">
+        <defs><clipPath id="bowlClip"><path d="M40 84 Q46 186 160 190 Q274 186 280 84 Z"/></clipPath></defs>
+        <g clip-path="url(#bowlClip)">
+          <rect x="30" y="70" width="260" height="130" fill="#efe0c2"/>
+          <ellipse id="dough" cx="160" cy="150" rx="104" ry="34" fill="#f3d9a4" stroke="#d9b878" stroke-width="2"/>
+          <g id="bubbles" fill="#fff6e0" opacity=".85"></g>
+        </g>
+        <path d="M40 84 Q46 186 160 190 Q274 186 280 84" fill="none" stroke="#8a4b1f" stroke-width="5" stroke-linecap="round"/>
+        <line x1="34" y1="84" x2="286" y2="84" stroke="#8a4b1f" stroke-width="5" stroke-linecap="round"/>
+        <line x1="118" y1="198" x2="202" y2="198" stroke="#8a4b1f" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+      <div class="stage-now" id="stageNow">まだ仕込んでいません</div>
+      <div class="clock" id="clock">--:--<small> 経過</small></div>
+    </div>
+    <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+    <ol class="stages" id="stageList"></ol>
+    <div class="row">
+      <button class="primary" id="nextBtn" type="button" disabled>この工程を終える</button>
+      <button id="undoBtn" type="button" disabled>ひとつ戻す</button>
+      <button id="abortBtn" type="button" disabled>仕込みをやめる</button>
+    </div>
+    <div id="finishBox" hidden>
+      <h3>焼き上がり</h3>
+      <p class="hint">できばえを星で残して、棚に納めましょう。</p>
+      <div class="stars-input" id="starsInput" role="group" aria-label="できばえの星"></div>
+      <label class="f" style="margin-top:10px">ひとこと（任意・80文字まで）
+        <textarea id="bakeNote" rows="2" maxlength="80" placeholder="例: 室温低めで一次が長引いた。次は水温+2℃"></textarea></label>
+      <div class="row"><button class="primary" id="saveBakeBtn" type="button">棚に納める</button></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="shelfTitle" style="grid-column:1/-1">
+    <h2 id="shelfTitle">焼き上がりの棚</h2>
+    <p class="hint" id="shelfHint">焼くたびに種類が解放され、位が上がります。</p>
+    <div class="shelf" id="shelf"></div>
+    <div class="row">
+      <button id="copyBtn" type="button">記録をコピー</button>
+      <button id="resetBtn" type="button">記録を消す</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <a href="https://studysaltmuse.github.io/">← Museの工房へ戻る</a>
+  <span>発酵時間は目安です。生地温度が高すぎるとイーストが弱るので、水温は45℃を超えないように。</span>
+</footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const KEY = "hakko-cho-v1";
+const TYPES = [
+  {id:"maru", name:"丸パン", unlock:0, hyd:62, bake:14, desc:"基本の丸め成形"},
+  {id:"shoku", name:"食パン", unlock:0, hyd:68, bake:32, desc:"型に入れて焼く"},
+  {id:"koppe", name:"コッペパン", unlock:2, hyd:60, bake:13, desc:"細長く成形"},
+  {id:"baguette", name:"バゲット風", unlock:4, hyd:72, bake:24, desc:"高加水・クープ"},
+  {id:"campagne", name:"カンパーニュ", unlock:7, hyd:70, bake:38, desc:"大きな丸い田舎パン"},
+  {id:"brioche", name:"ブリオッシュ", unlock:10, hyd:55, bake:26, desc:"卵とバターのリッチ生地"},
+];
+const RANKS = [[16,"発酵帖の主"],[10,"窯の番人"],[6,"生地の見立て"],[3,"こね手"],[1,"粉まみれ"],[0,"見習い"]];
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
+const round5 = v=>Math.max(5,Math.round(v/5)*5);
+const esc = s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function waterTemp(ddt,flour,room,friction){ return ddt*3 - flour - room - friction; }
+function bulkMinutes(yeastPct,doughTemp){
+  const y = clamp(yeastPct,0.05,5);
+  return clamp(round5(90 * Math.pow(1/y,0.8) * Math.pow(2,(25-doughTemp)/10)),20,720);
+}
+function proofMinutes(bulk){ return clamp(round5(bulk*0.55),10,360); }
+function rankOf(n){ for(const [min,name] of RANKS) if(n>=min) return name; return "見習い"; }
+function nextUnlock(n){ const t=TYPES.find(t=>t.unlock>n); return t? t.unlock-n : 0; }
+function isValidDate(s){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s||"")) return false;
+  const d=new Date(s+"T00:00:00Z");
+  return !isNaN(d) && d.toISOString().slice(0,10)===s && s<=todayStr();
+}
+function todayStr(d=new Date()){
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function seedOf(s){ let h=2166136261; for(const c of s){ h^=c.codePointAt(0); h=Math.imul(h,16777619);} return h>>>0; }
+function todayType(unlockedIds,dateStr){
+  const pool=TYPES.filter(t=>unlockedIds.includes(t.id));
+  return pool[seedOf(dateStr)%pool.length];
+}
+function stagesFor(type,bulk,proof){
+  const half=Math.max(5,round5(bulk/2));
+  return [
+    {name:"混ぜてこねる",min:10},
+    {name:"一次発酵・前半",min:half},
+    {name:"パンチ（ガス抜き）",min:2},
+    {name:"一次発酵・後半",min:Math.max(5,bulk-half)},
+    {name:"分割・成形",min:10},
+    {name:"二次発酵",min:proof},
+    {name:"焼成（"+type.name+"）",min:type.bake},
+  ];
+}
+function sanitize(raw){
+  const out={bakes:[],session:null,settings:null};
+  if(!raw||typeof raw!=="object") return out;
+  if(Array.isArray(raw.bakes)){
+    const seen=new Set();
+    for(const b of raw.bakes.slice(0,200)){
+      if(!b||typeof b!=="object") continue;
+      const type=TYPES.find(t=>t.id===b.type); if(!type) continue;
+      if(!isValidDate(b.date)) continue;
+      const stars=clamp(Math.round(Number(b.stars)||0),0,5);
+      const id=String(b.id||"").slice(0,40); if(!id||seen.has(id)) continue; seen.add(id);
+      out.bakes.push({id,date:b.date,type:type.id,stars,
+        note:String(b.note||"").trim().slice(0,80),
+        bulk:clamp(Math.round(Number(b.bulk)||0),0,720)});
+    }
+  }
+  const s=raw.session;
+  if(s&&typeof s==="object"){
+    const type=TYPES.find(t=>t.id===s.type);
+    const started=Number(s.startedAt), stageStart=Number(s.stageStartedAt);
+    const now=Date.now();
+    if(type&&isFinite(started)&&started>0&&started<=now&&now-started<3*24*3600*1000
+       &&isFinite(stageStart)&&stageStart>=started&&stageStart<=now
+       &&Array.isArray(s.plan)&&s.plan.length===7
+       &&s.plan.every(p=>p&&typeof p.name==="string"&&isFinite(Number(p.min))&&Number(p.min)>=1&&Number(p.min)<=720)){
+      const idx=clamp(Math.round(Number(s.idx)||0),0,7);
+      const actual=Array.isArray(s.actual)?s.actual.slice(0,7).map(v=>clamp(Math.round(Number(v)||0),0,4320)):[];
+      out.session={type:type.id,startedAt:started,stageStartedAt:stageStart,idx,
+        plan:s.plan.map(p=>({name:String(p.name).slice(0,40),min:Math.round(Number(p.min))})),
+        actual,bulk:clamp(Math.round(Number(s.bulk)||0),0,720)};
+    }
+  }
+  if(raw.settings&&typeof raw.settings==="object") out.settings=raw.settings;
+  return out;
+}
+let state;
+try{ state=sanitize(JSON.parse(localStorage.getItem(KEY)||"null")); }
+catch(e){ state=sanitize(null); }
+let selectedType="maru";
+let finishStars=0;
+let toastTimer=null, resetArmed=false, abortArmed=false, lastDeleted=null;
+
+function save(){
+  try{ localStorage.setItem(KEY,JSON.stringify(state)); return true; }
+  catch(e){ toast("保存できませんでした。ブラウザの空き容量を確認してください"); return false; }
+}
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"),3200);
+}
+function unlockedIds(){ return TYPES.filter(t=>state.bakes.length>=t.unlock).map(t=>t.id); }
+
+function readInputs(){
+  const num=(id,def)=>{ const v=parseFloat($(id).value); return isFinite(v)?v:def; };
+  return {
+    flour:clamp(num("inFlour",300),50,3000),
+    hyd:clamp(num("inHyd",65),40,110),
+    yeast:clamp(num("inYeast",1),0.05,5),
+    ddt:clamp(num("inDdt",26),15,35),
+    flourTemp:clamp(num("inFlourTemp",22),-5,40),
+    room:clamp(num("inRoom",22),-5,40),
+    friction:clamp(num("inFriction",2),0,6),
+  };
+}
+function calc(){
+  const i=readInputs();
+  const water=waterTemp(i.ddt,i.flourTemp,i.room,i.friction);
+  const bulk=bulkMinutes(i.yeast,i.ddt);
+  const proof=proofMinutes(bulk);
+  return {...i,water,bulk,proof,
+    waterG:Math.round(i.flour*i.hyd/100),
+    yeastG:Math.round(i.flour*i.yeast/100*10)/10,
+    saltG:Math.round(i.flour*0.02*10)/10};
+}
+function fmtMin(m){
+  if(m<60) return m+"分";
+  return Math.floor(m/60)+"時間"+(m%60? (m%60)+"分":"");
+}
+function renderCalc(){
+  const c=calc();
+  const rows=[
+    ["仕込み水の温度",c.water.toFixed(1)+"℃"],
+    ["水の量（加水率"+c.hyd+"%）",c.waterG+" g"],
+    ["イースト（"+c.yeast+"%）",c.yeastG+" g"],
+    ["塩（2%）",c.saltG+" g"],
+    ["一次発酵の目安",fmtMin(c.bulk)],
+    ["二次発酵の目安",fmtMin(c.proof)],
+  ];
+  $("resultDl").innerHTML=rows.map(r=>"<dt>"+esc(r[0])+"</dt><dd>"+esc(r[1])+"</dd>").join("");
+  const warn=$("resultWarn");
+  if(c.water>45){ warn.hidden=false; warn.textContent="水温が45℃を超えています。イーストが弱るので、目標生地温度を下げるか粉と室温を冷やしてください。"; }
+  else if(c.water<0){ warn.hidden=false; warn.textContent="計算上の水温が0℃未満です。氷水でも届かないので、目標生地温度を上げるか室温を上げてください。"; }
+  else warn.hidden=true;
+}
+function renderTypes(){
+  const n=state.bakes.length;
+  $("typeList").innerHTML=TYPES.map(t=>{
+    const locked=n<t.unlock;
+    return '<button type="button" class="type'+(locked?" locked":"")+'" data-type="'+t.id+'" '+
+      'aria-pressed="'+(selectedType===t.id)+'" '+(locked?"disabled":"")+' title="'+esc(t.desc)+'">'+
+      '<span class="tn">'+esc(t.name)+(locked?" 🔒":"")+'</span>'+
+      '<span class="td">'+(locked? "焼き上がり"+t.unlock+"回で解放" : esc(t.desc)+"・加水"+t.hyd+"%・焼成"+t.bake+"分")+'</span></button>';
+  }).join("");
+  for(const b of $("typeList").querySelectorAll("button[data-type]")){
+    b.addEventListener("click",()=>{
+      selectedType=b.dataset.type;
+      const t=TYPES.find(x=>x.id===selectedType);
+      $("inHyd").value=t.hyd;
+      renderTypes(); renderCalc();
+    });
+  }
+  const today=todayType(unlockedIds(),todayStr());
+  $("todayBox").innerHTML="今日のおすすめは <strong>"+esc(today.name)+"</strong>（"+esc(today.desc)+"）。"+
+    (nextUnlock(n)? "あと"+nextUnlock(n)+"回焼くと新しい種類が解放されます。" : "全種類解放済みです。");
+}
+function renderRank(){
+  const n=state.bakes.length;
+  $("rankName").textContent=rankOf(n);
+  const avg=n? (state.bakes.reduce((a,b)=>a+b.stars,0)/n).toFixed(1) : "—";
+  $("rankSub").textContent="焼き上がり "+n+" 回 ・ 星の平均 "+avg;
+}
+function renderShelf(){
+  const box=$("shelf");
+  if(!state.bakes.length){
+    box.innerHTML='<div class="empty">まだ何も焼けていません。上の計算で仕込んで、最初の一個を棚へ。</div>';
+    return;
+  }
+  box.innerHTML=state.bakes.slice().reverse().map(b=>{
+    const t=TYPES.find(x=>x.id===b.type);
+    return '<div class="bake"><span class="bt">'+esc(t.name)+'</span>'+
+      '<span class="bd">'+esc(b.date)+(b.bulk? " ・ 一次目安"+fmtMin(b.bulk):"")+'</span>'+
+      '<span class="stars" aria-label="星'+b.stars+'つ">'+"★".repeat(b.stars)+"☆".repeat(5-b.stars)+'</span>'+
+      '<span style="flex:1"></span>'+
+      '<button type="button" data-del="'+esc(b.id)+'">下ろす</button>'+
+      (b.note? '<span class="note">'+esc(b.note)+'</span>':"")+'</div>';
+  }).join("");
+  for(const btn of box.querySelectorAll("button[data-del]")){
+    btn.addEventListener("click",()=>{
+      const i=state.bakes.findIndex(b=>b.id===btn.dataset.del);
+      if(i<0) return;
+      lastDeleted={bake:state.bakes[i],index:i};
+      state.bakes.splice(i,1);
+      if(!save()){ state.bakes.splice(i,0,lastDeleted.bake); lastDeleted=null; }
+      renderAll();
+      toast("棚から下ろしました。戻すときは「下ろしたものを戻す」を押してください");
+      showUndoDelete();
+    });
+  }
+}
+function showUndoDelete(){
+  let b=$("undoDeleteBtn");
+  if(!lastDeleted){ if(b) b.remove(); return; }
+  if(!b){
+    b=document.createElement("button"); b.id="undoDeleteBtn"; b.type="button";
+    b.textContent="下ろしたものを戻す";
+    b.addEventListener("click",()=>{
+      if(!lastDeleted) return;
+      state.bakes.splice(Math.min(lastDeleted.index,state.bakes.length),0,lastDeleted.bake);
+      lastDeleted=null;
+      if(!save()) state.bakes.pop();
+      renderAll(); toast("棚に戻しました");
+    });
+    $("copyBtn").before(b);
+  }
+}
+function fmtClock(sec){
+  sec=Math.max(0,Math.floor(sec));
+  const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  const mm=String(m).padStart(2,"0"), ss=String(s).padStart(2,"0");
+  return h? h+":"+mm+":"+ss : mm+":"+ss;
+}
+function renderSession(){
+  const s=state.session;
+  const list=$("stageList");
+  $("finishBox").hidden=!(s&&s.idx>=s.plan.length);
+  $("nextBtn").disabled=!s||s.idx>=s.plan.length;
+  $("undoBtn").disabled=!s||s.idx===0;
+  $("abortBtn").disabled=!s;
+  $("startBtn").disabled=!!s;
+  if(!s){
+    $("stageNow").textContent="まだ仕込んでいません";
+    $("clock").innerHTML="--:--<small> 経過</small>";
+    $("progressBar").style.width="0%";
+    list.innerHTML="";
+    drawDough(0);
+    return;
+  }
+  const type=TYPES.find(t=>t.id===s.type);
+  list.innerHTML=s.plan.map((p,i)=>{
+    const cls=i<s.idx?"done":(i===s.idx?"now":"");
+    const actual=s.actual[i]!=null? "実績 "+fmtMin(Math.max(1,Math.round(s.actual[i]/60))) : "目安 "+fmtMin(p.min);
+    return '<li class="'+cls+'"><span class="n">'+esc(p.name)+'</span><span class="t">'+actual+'</span></li>';
+  }).join("");
+  const total=s.plan.reduce((a,p)=>a+p.min,0);
+  const doneMin=s.plan.slice(0,s.idx).reduce((a,p)=>a+p.min,0);
+  if(s.idx>=s.plan.length){
+    $("stageNow").innerHTML="<strong>"+esc(type.name)+"</strong> が焼き上がりました";
+    $("clock").innerHTML=fmtClock((Date.now()-s.startedAt)/1000)+"<small> 全工程</small>";
+    $("progressBar").style.width="100%";
+    drawDough(1);
+  }else{
+    const p=s.plan[s.idx];
+    const elapsed=(Date.now()-s.stageStartedAt)/1000;
+    const remain=p.min*60-elapsed;
+    $("stageNow").innerHTML=esc(type.name)+" ・ <strong>"+esc(p.name)+"</strong>（目安 "+fmtMin(p.min)+"）";
+    $("clock").innerHTML=fmtClock(elapsed)+"<small> 経過"+(remain>0? " ・ あと約 "+fmtClock(remain) : " ・ 目安を "+fmtClock(-remain)+" 超過")+"</small>";
+    const frac=clamp((doneMin+Math.min(p.min,elapsed/60))/total,0,1);
+    $("progressBar").style.width=(frac*100).toFixed(1)+"%";
+    drawDough(frac);
+  }
+}
+function drawDough(frac){
+  const d=$("dough");
+  const ry=30+frac*38, cy=158-frac*30;
+  d.setAttribute("ry",ry.toFixed(1)); d.setAttribute("cy",cy.toFixed(1));
+  const n=Math.round(frac*14);
+  let html="";
+  for(let i=0;i<n;i++){
+    const a=seedOf("bubble"+i);
+    const x=80+(a%160), y=cy-ry+12+((a>>8)%Math.max(8,Math.round(ry*1.2)));
+    html+='<circle cx="'+x+'" cy="'+y+'" r="'+(2+(a>>16)%4)+'"/>';
+  }
+  $("bubbles").innerHTML=html;
+}
+function renderStars(){
+  $("starsInput").innerHTML=[1,2,3,4,5].map(n=>
+    '<button type="button" data-star="'+n+'" aria-pressed="'+(finishStars>=n)+'" aria-label="星'+n+'つ">'+
+    (finishStars>=n?"★":"☆")+'</button>').join("");
+  for(const b of $("starsInput").querySelectorAll("button")){
+    b.addEventListener("click",()=>{ finishStars=Number(b.dataset.star); renderStars(); });
+  }
+}
+function renderAll(){ renderRank(); renderTypes(); renderCalc(); renderShelf(); renderSession(); showUndoDelete(); }
+
+for(const id of ["inFlour","inHyd","inYeast","inDdt","inFlourTemp","inRoom","inFriction"]){
+  $(id).addEventListener("input",renderCalc);
+  $(id).addEventListener("change",renderCalc);
+}
+$("startBtn").addEventListener("click",()=>{
+  if(state.session) return;
+  const c=calc();
+  const type=TYPES.find(t=>t.id===selectedType);
+  const now=Date.now();
+  state.session={type:type.id,startedAt:now,stageStartedAt:now,idx:0,
+    plan:stagesFor(type,c.bulk,c.proof),actual:[],bulk:c.bulk};
+  if(!save()){ state.session=null; return; }
+  abortArmed=false; $("abortBtn").textContent="仕込みをやめる";
+  renderAll();
+  toast(type.name+"を仕込みました。水温"+c.water.toFixed(1)+"℃、一次発酵の目安は"+fmtMin(c.bulk)+"です");
+});
+$("nextBtn").addEventListener("click",()=>{
+  const s=state.session; if(!s||s.idx>=s.plan.length) return;
+  const now=Date.now();
+  s.actual[s.idx]=Math.round((now-s.stageStartedAt)/1000);
+  s.idx++; s.stageStartedAt=now;
+  if(!save()){ s.idx--; return; }
+  renderSession();
+  if(s.idx>=s.plan.length){ finishStars=0; renderStars(); toast("焼き上がりです。星をつけて棚へどうぞ"); }
+  else toast("次の工程: "+s.plan[s.idx].name+"（目安 "+fmtMin(s.plan[s.idx].min)+"）");
+});
+$("undoBtn").addEventListener("click",()=>{
+  const s=state.session; if(!s||s.idx===0) return;
+  s.idx--; s.actual.length=s.idx; s.stageStartedAt=Date.now();
+  if(!save()){ s.idx++; return; }
+  renderSession();
+});
+$("abortBtn").addEventListener("click",()=>{
+  if(!state.session) return;
+  if(!abortArmed){ abortArmed=true; $("abortBtn").textContent="本当にやめる（もう一度押す）"; return; }
+  state.session=null; abortArmed=false; $("abortBtn").textContent="仕込みをやめる";
+  save(); renderAll(); toast("仕込みをやめました");
+});
+$("saveBakeBtn").addEventListener("click",()=>{
+  const s=state.session; if(!s||s.idx<s.plan.length) return;
+  const before=state.bakes.length;
+  const bake={id:"b"+Date.now().toString(36),date:todayStr(),type:s.type,
+    stars:finishStars,note:$("bakeNote").value.trim().slice(0,80),bulk:s.bulk};
+  state.bakes.push(bake); state.session=null;
+  if(!save()){ state.bakes.pop(); state.session=s; return; }
+  $("bakeNote").value=""; finishStars=0;
+  const unlocked=TYPES.filter(t=>t.unlock===before+1).map(t=>t.name);
+  renderAll();
+  toast("棚に納めました（"+(before+1)+"回目・位は"+rankOf(before+1)+"）"+
+    (unlocked.length? "。"+unlocked.join("と")+"が解放されました":""));
+});
+$("copyBtn").addEventListener("click",async()=>{
+  const lines=["発酵帖の記録（位: "+rankOf(state.bakes.length)+"・焼き上がり"+state.bakes.length+"回）"];
+  for(const b of state.bakes){
+    const t=TYPES.find(x=>x.id===b.type);
+    lines.push(b.date+" "+t.name+" "+"★".repeat(b.stars)+"☆".repeat(5-b.stars)+(b.note? " "+b.note:""));
+  }
+  const text=lines.join("\n");
+  try{ await navigator.clipboard.writeText(text); toast("記録をコピーしました"); }
+  catch(e){ toast("コピーできませんでした"); }
+});
+$("resetBtn").addEventListener("click",()=>{
+  if(!resetArmed){ resetArmed=true; $("resetBtn").textContent="本当に消す（もう一度押す）";
+    setTimeout(()=>{ resetArmed=false; $("resetBtn").textContent="記録を消す"; },4000); return; }
+  state={bakes:[],session:null,settings:null}; lastDeleted=null; resetArmed=false;
+  $("resetBtn").textContent="記録を消す";
+  save(); renderAll(); toast("記録を消しました");
+});
+setInterval(()=>{ if(state.session) renderSession(); },1000);
+renderStars();
+renderAll();
+</script>
+<script src="https://studysaltmuse.github.io/rating.js" defer></script>
+</body>
+</html>
