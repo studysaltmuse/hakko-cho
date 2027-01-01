@@ -168,6 +168,13 @@ footer a{color:var(--crust-dark);display:inline-flex;align-items:center;min-heig
       <h3>焼き上がり</h3>
       <p class="hint">できばえを星で残して、棚に納めましょう。</p>
       <div class="stars-input" id="starsInput" role="group" aria-label="できばえの星"></div>
+      <div class="fields" style="margin-top:10px">
+        <label class="f">実際の一次発酵<span class="unit">分（工程の実績から自動入力・直せます）</span>
+          <input id="finishBulkActual" type="number" inputmode="numeric" min="0" max="720" step="1"></label>
+        <label class="f">こね上がりの生地温度<span class="unit">℃（任意・測れたら）</span>
+          <input id="finishDoughTemp" type="number" inputmode="decimal" min="0" max="40" step="0.1" placeholder="例 24.5"></label>
+      </div>
+      <p class="hint" id="finishCompare" role="status"></p>
       <label class="f" style="margin-top:10px">ひとこと（任意・80文字まで）
         <textarea id="bakeNote" rows="2" maxlength="80" placeholder="例: 室温低めで一次が長引いた。次は水温+2℃"></textarea></label>
       <div class="row"><button class="primary" id="saveBakeBtn" type="button">棚に納める</button></div>
@@ -253,9 +260,13 @@ function sanitize(raw){
       if(!isValidDate(b.date)) continue;
       const stars=clamp(Math.round(Number(b.stars)||0),0,5);
       const id=String(b.id||"").slice(0,40); if(!id||seen.has(id)) continue; seen.add(id);
+      const optTemp=v=>{ const n=Number(v); return v!=null&&isFinite(n)&&n>=0&&n<=40? Math.round(n*10)/10 : null; };
       out.bakes.push({id,date:b.date,type:type.id,stars,
         note:String(b.note||"").trim().slice(0,80),
-        bulk:clamp(Math.round(Number(b.bulk)||0),0,720)});
+        bulk:clamp(Math.round(Number(b.bulk)||0),0,720),
+        bulkActual:clamp(Math.round(Number(b.bulkActual)||0),0,720),
+        doughTemp:optTemp(b.doughTemp), ddt:optTemp(b.ddt),
+        water:b.water!=null&&isFinite(Number(b.water))? clamp(Math.round(Number(b.water)*10)/10,-20,60) : null});
     }
   }
   const s=raw.session;
@@ -269,12 +280,22 @@ function sanitize(raw){
        &&s.plan.every(p=>p&&typeof p.name==="string"&&isFinite(Number(p.min))&&Number(p.min)>=1&&Number(p.min)<=720)){
       const idx=clamp(Math.round(Number(s.idx)||0),0,7);
       const actual=Array.isArray(s.actual)?s.actual.slice(0,7).map(v=>clamp(Math.round(Number(v)||0),0,4320)):[];
+      const pl=s.planned&&typeof s.planned==="object"? s.planned : {};
+      const pnum=(v,a,b,d)=>isFinite(Number(v))? clamp(Number(v),a,b) : d;
       out.session={type:type.id,startedAt:started,stageStartedAt:stageStart,idx,
         plan:s.plan.map(p=>({name:String(p.name).slice(0,40),min:Math.round(Number(p.min))})),
-        actual,bulk:clamp(Math.round(Number(s.bulk)||0),0,720)};
+        actual,bulk:clamp(Math.round(Number(s.bulk)||0),0,720),
+        planned:{ddt:pnum(pl.ddt,15,35,26),water:pnum(pl.water,-20,60,0),
+          yeast:pnum(pl.yeast,0.05,5,1),room:pnum(pl.room,-5,40,22)}};
     }
   }
-  if(raw.settings&&typeof raw.settings==="object") out.settings=raw.settings;
+  if(raw.settings&&typeof raw.settings==="object"){
+    const st=raw.settings, num=(v,a,b,d)=>isFinite(Number(v))? clamp(Number(v),a,b) : d;
+    out.settings={type:TYPES.some(t=>t.id===st.type)? st.type : "maru",
+      flour:num(st.flour,50,3000,300),hyd:num(st.hyd,40,110,65),yeast:num(st.yeast,0.05,5,1),
+      ddt:num(st.ddt,15,35,26),flourTemp:num(st.flourTemp,-5,40,22),
+      room:num(st.room,-5,40,22),friction:[0,2,4].includes(Number(st.friction))? Number(st.friction) : 2};
+  }
   return out;
 }
 let state;
@@ -282,7 +303,7 @@ try{ state=sanitize(JSON.parse(localStorage.getItem(KEY)||"null")); }
 catch(e){ state=sanitize(null); }
 let selectedType="maru";
 let finishStars=0;
-let toastTimer=null, resetArmed=false, abortArmed=false, lastDeleted=null;
+let toastTimer=null, resetArmed=false, abortArmed=false, lastDeleted=null, finishPrefilledFor=null;
 
 function save(){
   try{ localStorage.setItem(KEY,JSON.stringify(state)); return true; }
@@ -316,6 +337,21 @@ function calc(){
     yeastG:Math.round(i.flour*i.yeast/100*10)/10,
     saltG:Math.round(i.flour*0.02*10)/10};
 }
+function median(a){ if(!a.length) return null; const b=a.slice().sort((x,y)=>x-y);
+  const m=Math.floor(b.length/2); return b.length%2? b[m] : (b[m-1]+b[m])/2; }
+function correction(){
+  const ratios=state.bakes.filter(b=>b.bulk>0&&b.bulkActual>0)
+    .map(b=>clamp(b.bulkActual/b.bulk,0.4,2.5));
+  const diffs=state.bakes.filter(b=>b.doughTemp!=null&&b.ddt!=null)
+    .map(b=>clamp(b.doughTemp-b.ddt,-6,6));
+  return {ratio:median(ratios),ratioN:ratios.length,
+    tempDiff:diffs.length? diffs.reduce((a,v)=>a+v,0)/diffs.length : null,tempN:diffs.length};
+}
+function actualBulkOf(s){
+  if(!s||!Array.isArray(s.actual)) return 0;
+  const sec=(s.actual[1]||0)+(s.actual[3]||0);
+  return sec>0? clamp(Math.round(sec/60),1,720) : 0;
+}
 function fmtMin(m){
   if(m<60) return m+"分";
   return Math.floor(m/60)+"時間"+(m%60? (m%60)+"分":"");
@@ -330,6 +366,11 @@ function renderCalc(){
     ["一次発酵の目安",fmtMin(c.bulk)],
     ["二次発酵の目安",fmtMin(c.proof)],
   ];
+  const cor=correction();
+  if(cor.ratio!=null) rows.push(["一次発酵（実績補正・過去"+cor.ratioN+"回）",
+    fmtMin(clamp(round5(c.bulk*cor.ratio),20,720))+"（×"+cor.ratio.toFixed(2)+"）"]);
+  if(cor.tempDiff!=null&&Math.abs(cor.tempDiff)>=0.2) rows.push(["仕込み水（生地温度の実績補正・過去"+cor.tempN+"回）",
+    (c.water-3*cor.tempDiff).toFixed(1)+"℃"]);
   $("resultDl").innerHTML=rows.map(r=>"<dt>"+esc(r[0])+"</dt><dd>"+esc(r[1])+"</dd>").join("");
   const warn=$("resultWarn");
   if(c.water>45){ warn.hidden=false; warn.textContent="水温が45℃を超えています。イーストが弱るので、目標生地温度を下げるか粉と室温を冷やしてください。"; }
@@ -350,7 +391,7 @@ function renderTypes(){
       selectedType=b.dataset.type;
       const t=TYPES.find(x=>x.id===selectedType);
       $("inHyd").value=t.hyd;
-      renderTypes(); renderCalc();
+      renderTypes(); renderCalc(); saveSettings();
     });
   }
   const today=todayType(unlockedIds(),todayStr());
@@ -372,7 +413,9 @@ function renderShelf(){
   box.innerHTML=state.bakes.slice().reverse().map(b=>{
     const t=TYPES.find(x=>x.id===b.type);
     return '<div class="bake"><span class="bt">'+esc(t.name)+'</span>'+
-      '<span class="bd">'+esc(b.date)+(b.bulk? " ・ 一次目安"+fmtMin(b.bulk):"")+'</span>'+
+      '<span class="bd">'+esc(b.date)+(b.bulk? " ・ 一次目安"+fmtMin(b.bulk):"")+
+      (b.bulkActual? " → 実績"+fmtMin(b.bulkActual):"")+
+      (b.doughTemp!=null? " ・ 生地"+b.doughTemp.toFixed(1)+"℃"+(b.ddt!=null? "（目標"+b.ddt.toFixed(1)+"℃）":""):"")+'</span>'+
       '<span class="stars" aria-label="星'+b.stars+'つ">'+"★".repeat(b.stars)+"☆".repeat(5-b.stars)+'</span>'+
       '<span style="flex:1"></span>'+
       '<button type="button" data-del="'+esc(b.id)+'">下ろす</button>'+
@@ -438,6 +481,15 @@ function renderSession(){
   const total=s.plan.reduce((a,p)=>a+p.min,0);
   const doneMin=s.plan.slice(0,s.idx).reduce((a,p)=>a+p.min,0);
   if(s.idx>=s.plan.length){
+    if(finishPrefilledFor!==s.startedAt){
+      finishPrefilledFor=s.startedAt;
+      const ab=actualBulkOf(s);
+      $("finishBulkActual").value=ab||"";
+      $("finishDoughTemp").value="";
+    }
+    const abNow=clamp(Math.round(Number($("finishBulkActual").value)||0),0,720);
+    $("finishCompare").textContent=s.bulk?
+      "一次発酵の目安は"+fmtMin(s.bulk)+(abNow? "、実績は"+fmtMin(abNow)+"（×"+(abNow/s.bulk).toFixed(2)+"）。このずれが次回の補正に使われます。" : "。実績を入れると次回の目安が補正されます。") : "";
     $("stageNow").innerHTML="<strong>"+esc(type.name)+"</strong> が焼き上がりました";
     $("clock").innerHTML=fmtClock((Date.now()-s.startedAt)/1000)+"<small> 全工程</small>";
     $("progressBar").style.width="100%";
@@ -476,9 +528,20 @@ function renderStars(){
 }
 function renderAll(){ renderRank(); renderTypes(); renderCalc(); renderShelf(); renderSession(); showUndoDelete(); }
 
+function saveSettings(){
+  state.settings={type:selectedType,...readInputs()};
+  save();
+}
+if(state.settings){
+  const st=state.settings;
+  if(unlockedIds().includes(st.type)) selectedType=st.type;
+  $("inFlour").value=st.flour; $("inHyd").value=st.hyd; $("inYeast").value=st.yeast;
+  $("inDdt").value=st.ddt; $("inFlourTemp").value=st.flourTemp;
+  $("inRoom").value=st.room; $("inFriction").value=String(st.friction);
+}
 for(const id of ["inFlour","inHyd","inYeast","inDdt","inFlourTemp","inRoom","inFriction"]){
   $(id).addEventListener("input",renderCalc);
-  $(id).addEventListener("change",renderCalc);
+  $(id).addEventListener("change",()=>{ renderCalc(); saveSettings(); });
 }
 $("startBtn").addEventListener("click",()=>{
   if(state.session) return;
@@ -486,7 +549,8 @@ $("startBtn").addEventListener("click",()=>{
   const type=TYPES.find(t=>t.id===selectedType);
   const now=Date.now();
   state.session={type:type.id,startedAt:now,stageStartedAt:now,idx:0,
-    plan:stagesFor(type,c.bulk,c.proof),actual:[],bulk:c.bulk};
+    plan:stagesFor(type,c.bulk,c.proof),actual:[],bulk:c.bulk,
+    planned:{ddt:c.ddt,water:Math.round(c.water*10)/10,yeast:c.yeast,room:c.room}};
   if(!save()){ state.session=null; return; }
   abortArmed=false; $("abortBtn").textContent="仕込みをやめる";
   renderAll();
@@ -494,18 +558,19 @@ $("startBtn").addEventListener("click",()=>{
 });
 $("nextBtn").addEventListener("click",()=>{
   const s=state.session; if(!s||s.idx>=s.plan.length) return;
-  const now=Date.now();
+  const now=Date.now(), prevStart=s.stageStartedAt;
   s.actual[s.idx]=Math.round((now-s.stageStartedAt)/1000);
   s.idx++; s.stageStartedAt=now;
-  if(!save()){ s.idx--; return; }
+  if(!save()){ s.idx--; s.actual.length=s.idx; s.stageStartedAt=prevStart; return; }
   renderSession();
   if(s.idx>=s.plan.length){ finishStars=0; renderStars(); toast("焼き上がりです。星をつけて棚へどうぞ"); }
   else toast("次の工程: "+s.plan[s.idx].name+"（目安 "+fmtMin(s.plan[s.idx].min)+"）");
 });
 $("undoBtn").addEventListener("click",()=>{
   const s=state.session; if(!s||s.idx===0) return;
+  const prevActual=s.actual.slice(), prevStart=s.stageStartedAt;
   s.idx--; s.actual.length=s.idx; s.stageStartedAt=Date.now();
-  if(!save()){ s.idx++; return; }
+  if(!save()){ s.idx++; s.actual=prevActual; s.stageStartedAt=prevStart; return; }
   renderSession();
 });
 $("abortBtn").addEventListener("click",()=>{
@@ -514,11 +579,17 @@ $("abortBtn").addEventListener("click",()=>{
   state.session=null; abortArmed=false; $("abortBtn").textContent="仕込みをやめる";
   save(); renderAll(); toast("仕込みをやめました");
 });
+$("finishBulkActual").addEventListener("input",()=>{ if(state.session) renderSession(); });
 $("saveBakeBtn").addEventListener("click",()=>{
   const s=state.session; if(!s||s.idx<s.plan.length) return;
   const before=state.bakes.length;
+  const dtRaw=$("finishDoughTemp").value.trim();
+  const dt=dtRaw===""? null : clamp(Math.round(parseFloat(dtRaw)*10)/10,0,40);
   const bake={id:"b"+Date.now().toString(36),date:todayStr(),type:s.type,
-    stars:finishStars,note:$("bakeNote").value.trim().slice(0,80),bulk:s.bulk};
+    stars:finishStars,note:$("bakeNote").value.trim().slice(0,80),bulk:s.bulk,
+    bulkActual:clamp(Math.round(Number($("finishBulkActual").value)||0),0,720),
+    doughTemp:isFinite(dt)? dt : null,
+    ddt:s.planned? s.planned.ddt : null, water:s.planned? s.planned.water : null};
   state.bakes.push(bake); state.session=null;
   if(!save()){ state.bakes.pop(); state.session=s; return; }
   $("bakeNote").value=""; finishStars=0;
@@ -531,7 +602,9 @@ $("copyBtn").addEventListener("click",async()=>{
   const lines=["発酵帖の記録（位: "+rankOf(state.bakes.length)+"・焼き上がり"+state.bakes.length+"回）"];
   for(const b of state.bakes){
     const t=TYPES.find(x=>x.id===b.type);
-    lines.push(b.date+" "+t.name+" "+"★".repeat(b.stars)+"☆".repeat(5-b.stars)+(b.note? " "+b.note:""));
+    lines.push(b.date+" "+t.name+" "+"★".repeat(b.stars)+"☆".repeat(5-b.stars)+
+      (b.bulkActual? " 一次実績"+fmtMin(b.bulkActual)+(b.bulk? "/目安"+fmtMin(b.bulk):""):"")+
+      (b.doughTemp!=null? " 生地"+b.doughTemp.toFixed(1)+"℃":"")+(b.note? " "+b.note:""));
   }
   const text=lines.join("\n");
   try{ await navigator.clipboard.writeText(text); toast("記録をコピーしました"); }
